@@ -1,0 +1,39 @@
+name: Build Veyra
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04    # older Linux base, so it runs on Debian, Ubuntu and Arch
+            name: linux
+          - os: windows-latest
+            name: windows
+          - os: macos-latest
+            name: macos
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: pip install pyinstaller pyside6
+
+      - name: Build app
+        run: pyinstaller --onefile --windowed --name Veyra veyra.py
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Veyra-${{ matrix.name }}
+          path: dist/*
