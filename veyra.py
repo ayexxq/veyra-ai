@@ -9,7 +9,7 @@ from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QFrame,
     QHBoxLayout, QLabel, QLineEdit, QListWidget, QMainWindow, QMessageBox,
-    QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QTextEdit,
+    QPlainTextEdit, QPushButton, QScrollArea, QSizeGrip, QSpinBox, QTextEdit,
     QVBoxLayout, QWidget,
 )
 
@@ -37,6 +37,8 @@ VIOLET = "#7C3AED"
 CYAN = "#06B6D4"
 DEEP_INK = "#0B1020"
 SURFACE = "#121A2E"
+CHROME = "#0E1526"
+BORDER = "#1E2A47"
 SOFT = "#1B2540"
 SOFT_HOVER = "#26335A"
 TEXT = "#E5E7EB"
@@ -53,13 +55,24 @@ CODE_BUTTON = "#0F2A17"
 CODE_BUTTON_HOVER = "#1F5A2C"
 
 STYLE = f"""
-QMainWindow, QWidget#root {{ background: {DEEP_INK}; }}
+QMainWindow {{ background: {DEEP_INK}; }}
+QWidget#root {{ background: {DEEP_INK}; border: 1px solid {BORDER}; }}
+QWidget#titlebar {{ background: {CHROME}; border-bottom: 1px solid {BORDER}; }}
 QDialog {{ background: {SURFACE}; }}
 QLabel {{ color: {TEXT}; font-size: 14px; }}
 QLabel#title {{ font-size: 20px; font-weight: 700; }}
 QLabel#muted {{ color: {MUTED}; font-size: 11px; font-weight: 700; }}
 QLabel#status {{ color: {MUTED}; font-size: 12px; }}
 QFrame#panel {{ background: {SURFACE}; border-radius: 16px; }}
+
+QPushButton#winbtn {{
+    background: transparent; color: {MUTED}; border: none; font-size: 14px;
+}}
+QPushButton#winbtn:hover {{ background: {SOFT_HOVER}; color: {TEXT}; }}
+QPushButton#winclose {{
+    background: transparent; color: {MUTED}; border: none; font-size: 14px;
+}}
+QPushButton#winclose:hover {{ background: {DANGER}; color: white; }}
 
 QPushButton#primary {{
     background: {VIOLET}; color: white; border: none; border-radius: 10px;
@@ -183,6 +196,70 @@ class AskWorker(QThread):
         except Exception as e:
             reply = f"Error talking to Ollama: {e}"
         self.done.emit(self.chat, reply)
+
+
+class TitleBar(QWidget):
+    """Custom window bar: logo, title, and minimize / maximize / close buttons."""
+
+    def __init__(self, window):
+        super().__init__()
+        self.win = window
+        self.setObjectName("titlebar")
+        self.setFixedHeight(44)
+
+        row = QHBoxLayout(self)
+        row.setContentsMargins(14, 0, 0, 0)
+        row.setSpacing(10)
+
+        logo = QLabel("V")
+        logo.setFixedSize(24, 24)
+        logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        logo.setStyleSheet(
+            f"background: qlineargradient(x1:0, y1:0, x2:1, y2:1, "
+            f"stop:0 {VIOLET}, stop:1 {CYAN}); color: white; "
+            f"border-radius: 6px; font-size: 12px; font-weight: 800;"
+        )
+        title = QLabel("Veyra")
+        title.setStyleSheet(f"color: {TEXT}; font-size: 13px; font-weight: 600;")
+        row.addWidget(logo)
+        row.addWidget(title)
+        row.addStretch()
+
+        self.min_btn = self.chrome_button("–", "winbtn")
+        self.max_btn = self.chrome_button("□", "winbtn")
+        self.close_btn = self.chrome_button("✕", "winclose")
+        self.min_btn.setToolTip("Minimize")
+        self.max_btn.setToolTip("Maximize")
+        self.close_btn.setToolTip("Close")
+        self.min_btn.clicked.connect(self.win.showMinimized)
+        self.max_btn.clicked.connect(self.toggle_max)
+        self.close_btn.clicked.connect(self.win.close)
+        for b in (self.min_btn, self.max_btn, self.close_btn):
+            row.addWidget(b)
+
+    def chrome_button(self, text, name):
+        b = QPushButton(text)
+        b.setObjectName(name)
+        b.setFixedSize(46, 44)
+        b.setCursor(Qt.CursorShape.PointingHandCursor)
+        return b
+
+    def toggle_max(self):
+        if self.win.isMaximized():
+            self.win.showNormal()
+        else:
+            self.win.showMaximized()
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            handle = self.win.windowHandle()
+            if handle:
+                handle.startSystemMove()  # lets the window manager drag the window
+        super().mousePressEvent(event)
+
+    def mouseDoubleClickEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.toggle_max()
 
 
 class SettingsDialog(QDialog):
@@ -358,6 +435,7 @@ class MessageRow(QWidget):
 class App(QMainWindow):
     def __init__(self):
         super().__init__()
+        self.setWindowFlags(Qt.WindowType.FramelessWindowHint)
         self.setWindowTitle("Veyra")
         self.resize(1100, 700)
         self.setMinimumSize(760, 480)
@@ -382,24 +460,24 @@ class App(QMainWindow):
         self.setCentralWidget(root)
 
         outer = QVBoxLayout(root)
-        outer.setContentsMargins(20, 18, 20, 18)
-        outer.setSpacing(14)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
 
-        # Top bar
+        # Custom window bar at the very top
+        self.titlebar = TitleBar(self)
+        outer.addWidget(self.titlebar)
+
+        content = QWidget()
+        cl = QVBoxLayout(content)
+        cl.setContentsMargins(20, 14, 20, 0)
+        cl.setSpacing(14)
+        outer.addWidget(content, 1)
+
+        # Toolbar: current chat name, settings, new chat
         top = QHBoxLayout()
-        logo = QLabel("V")
-        logo.setFixedSize(36, 36)
-        logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        logo.setStyleSheet(
-            f"background: qlineargradient(x1:0, y1:0, x2:1, y2:1, "
-            f"stop:0 {VIOLET}, stop:1 {CYAN}); color: white; "
-            f"border-radius: 10px; font-size: 16px; font-weight: 800;"
-        )
-        title = QLabel("Veyra")
-        title.setObjectName("title")
-        top.addWidget(logo)
-        top.addSpacing(10)
-        top.addWidget(title)
+        self.header = QLabel("New chat")
+        self.header.setStyleSheet(f"color: {TEXT}; font-size: 18px; font-weight: 700;")
+        top.addWidget(self.header)
         top.addStretch()
 
         gear = QPushButton("⚙")
@@ -416,7 +494,7 @@ class App(QMainWindow):
         new_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         new_btn.clicked.connect(self.new_chat)
         top.addWidget(new_btn)
-        outer.addLayout(top)
+        cl.addLayout(top)
 
         body = QHBoxLayout()
         body.setSpacing(14)
@@ -479,7 +557,14 @@ class App(QMainWindow):
         ml.addWidget(self.status)
 
         body.addWidget(main, 1)
-        outer.addLayout(body, 1)
+        cl.addLayout(body, 1)
+
+        # Bottom-right corner grip for resizing the frameless window
+        foot = QHBoxLayout()
+        foot.setContentsMargins(0, 0, 0, 0)
+        foot.addStretch()
+        foot.addWidget(QSizeGrip(self), 0, Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignRight)
+        cl.addLayout(foot)
 
     def set_status(self, text, color):
         self.status.setText(text)
@@ -566,7 +651,9 @@ class App(QMainWindow):
 
     def show_chat(self):
         self.clear_chat_view()
-        messages = self.chats[self.current]["messages"]
+        chat = self.chats[self.current]
+        self.header.setText(chat["title"])
+        messages = chat["messages"]
         if not messages:
             hint = QLabel("Start a conversation with Veyra")
             hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -595,6 +682,7 @@ class App(QMainWindow):
         if not chat["messages"]:
             chat["title"] = prompt[:30]
             self.listbox.item(self.current).setText(chat["title"])
+            self.header.setText(chat["title"])
 
         chat["messages"].append({"role": "user", "content": prompt})
         self.entry.clear()
